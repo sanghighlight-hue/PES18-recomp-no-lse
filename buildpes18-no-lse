@@ -1,0 +1,91 @@
+name: Build PES 2018 (No LSE)
+
+on:
+  workflow_dispatch:
+    inputs:
+      xex_url:
+        description: 'Direct link tai default.xex PES 2018 (Europe)'
+        required: true
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/28.2.13676358
+      ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/28.2.13676358
+    steps:
+      - name: Add 8GB Swap to prevent OOM
+        run: |
+          sudo fallocate -l 8G /swapfile2
+          sudo chmod 600 /swapfile2
+          sudo mkswap /swapfile2
+          sudo swapon /swapfile2
+
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang python3 git unzip
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 ndk;28.2.13676358'
+
+      - name: Download default.xex
+        run: |
+          mkdir -p ../GAME
+          curl -fL -A "Mozilla/5.0" "${{ inputs.xex_url }}" -o ../GAME/default.xex
+          head -c 4 ../GAME/default.xex | grep -q "XEX2" || (echo "Loi: Khong tai duoc file XEX2 chuan!" && exit 1)
+
+      - name: Patch No-LSE & Remove NativeBridge CPU Check
+        run: |
+          grep -rlE "armv8\.2-a|\+lse|ARMV82" . | xargs -r sed -i 's/armv8\.2-a/armv8-a/g; s/+fp16+dotprod//g; s/+lse//g; s/ON)/OFF)/g'
+          sed -i 's/-DCMAKE_CXX_FLAGS_RELEASE="/-DCMAKE_CXX_FLAGS_RELEASE="-march=armv8-a -mno-outline-atomics -fpermissive /g' build.sh || true
+          python3 -c '
+          import glob, re
+          for f in glob.glob("android/**/NativeBridge.kt", recursive=True):
+              txt = open(f).read()
+              new_txt = re.sub(r"(if\s*\(loaded\)\s*return\s+true).*?((?:return\s+)?try\s*\{)", r"\1\n        return try {", txt, count=1, flags=re.S)
+              open(f, "w").write(new_txt)
+          '
+
+      - name: Restore cached native lib
+        id: cache-so
+        uses: actions/cache@v4
+        with:
+          path: build-android/*.so
+          key: pes2018-no-lse-v1
+
+      - name: Build native library
+        if: steps.cache-so.outputs.cache-hit != 'true'
+        run: |
+          chmod +x build.sh
+          GAME=../GAME ./build.sh
+
+      - name: Build APK
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp build-android/*.so android/app/src/main/jniLibs/arm64-v8a/
+          cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
+          printf "sdk.dir=%s\nndk.dir=%s/ndk/28.2.13676358\n" "$ANDROID_HOME" "$ANDROID_HOME" > android/local.properties
+          cd android
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug -PprebuiltNative=src/main/jniLibs --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pes2018-no-lse-apk
+          path: android/app/build/outputs/apk/debug/*.apk

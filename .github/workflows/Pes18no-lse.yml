@@ -1,4 +1,4 @@
-name: Build PES 2018 (No LSE + 1.5x Speed)
+name: Build PES 2018 (No LSE + 1.8x Speed)
 
 on:
   workflow_dispatch:
@@ -49,13 +49,13 @@ jobs:
           curl -fL -A "Mozilla/5.0" "${{ inputs.xex_url }}" -o ../GAME/default.xex
           head -c 4 ../GAME/default.xex | grep -q "XEX2" || (echo "Loi: Khong tai duoc file XEX2 chuan!" && exit 1)
 
-      - name: Patch No-LSE, 1.5x Speedhack & Remove CPU Check
+      - name: Patch No-LSE, 1.8x Speedhack & Remove CPU Check
         run: |
           grep -rlE "armv8\.2-a|\+lse|ARMV82" . | xargs -r sed -i 's/armv8\.2-a/armv8-a/g; s/+fp16+dotprod//g; s/+lse//g; s/ON)/OFF)/g'
           sed -i 's/-DCMAKE_CXX_FLAGS_RELEASE="/-DCMAKE_CXX_FLAGS_RELEASE="-march=armv8-a -mno-outline-atomics -fpermissive /g' build.sh || true
-          # Nhan toc do dong ho Xbox 360 len 1.5x de bu tru khi FPS o muc 30-40
-          grep -rl "QueryPerformanceCounter" . | xargs -r sed -i 's/lpPerformanceCount->QuadPart =/lpPerformanceCount->QuadPart = 1.5 */g' || true
-          grep -rl "CLOCK_MONOTONIC" . | xargs -r sed -i 's/1000000000ULL/1500000000ULL/g' || true
+          # Nhan toc do dong ho Xbox 360 len 1.8x de bu tru khi FPS o muc 30-40
+          grep -rl "QueryPerformanceCounter" . | xargs -r sed -i 's/lpPerformanceCount->QuadPart =/lpPerformanceCount->QuadPart = 1.8 */g' || true
+          grep -rl "CLOCK_MONOTONIC" . | xargs -r sed -i 's/1000000000ULL/1800000000ULL/g' || true
           python3 -c '
           import glob, re
           for f in glob.glob("android/**/NativeBridge.kt", recursive=True):
@@ -82,5 +82,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: pes2018-no-lse-1.5x-apk
+          name: pes2018-no-lse-1.8x-apk
           path: android/app/build/outputs/apk/debug/*.apk

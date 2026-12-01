@@ -51,8 +51,9 @@ namespace
 uint64_t PPC_QueryTimebase()
 {
     const auto elapsed = std::chrono::steady_clock::now() - g_timebaseStart;
-    return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count()) /
-           (1000000000ull / kTimebaseHz);
+    const uint64_t ticks = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count()) /
+                           (1000000000ull / kTimebaseHz);
+    return ticks * 2;
 }
 
 PPC_FUNC(__imp__KeQueryPerformanceFrequency) { ctx.r3.u64 = kTimebaseHz; }
@@ -86,7 +87,8 @@ PPC_FUNC(__imp__KeDelayExecutionThread)
         }
         else if (v < 0)
         {
-            const int64_t ns = -v * 100;
+            int64_t ns = (-v * 100) / 2;
+            if (ns < 1) ns = 1;
             kernel::ThreadDelays().sleeps++;
             kernel::ThreadDelays().sleptNs += uint64_t(ns);
             {
